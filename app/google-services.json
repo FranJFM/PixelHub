@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "876006416455",
+    "project_id": "pixelhub-b4fe7",
+    "storage_bucket": "pixelhub-b4fe7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:876006416455:android:4faa10c7b13927e6981162",
+        "android_client_info": {
+          "package_name": "com.example.versin11proyecto"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBeJ_ahCSt2aTCEFY7eIlcHufdXJ9lZduc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
