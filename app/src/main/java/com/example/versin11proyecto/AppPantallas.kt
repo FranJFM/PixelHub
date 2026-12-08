@@ -1,236 +1,240 @@
 package com.example.versin11proyecto
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
+import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import com.example.versin11proyecto.acceso.PantallaLogin
-import com.example.versin11proyecto.acceso.PantallaRecuperar
 import com.example.versin11proyecto.acceso.PantallaRegistro
+import com.example.versin11proyecto.acceso.PantallaRecuperar
 import com.example.versin11proyecto.componentes.DialogoBorrar
 import com.example.versin11proyecto.componentes.DialogoJuego
 import com.example.versin11proyecto.modelo.AuthRepository
 import com.example.versin11proyecto.modelo.JuegoRepository
-import com.example.versin11proyecto.pantalla1.PantallaPrincipal
-import com.example.versin11proyecto.pantalla2.PantallaDetalle
+import kotlinx.coroutines.launch
 
 @Composable
 fun AppPantallas() {
+    // La sesión decide qué grafo existe. Al salir se elimina el grafo privado.
+    var autenticado by remember { mutableStateOf(AuthRepository.haySesion()) }
+    if (autenticado) {
+        AreaPixelHub(onCerrarSesion = {
+            AuthRepository.cerrarSesion()
+            autenticado = false
+        })
+    } else {
+        AreaAcceso(onSesionIniciada = { autenticado = true })
+    }
+}
+
+@Composable
+private fun AreaAcceso(onSesionIniciada: () -> Unit) {
+    val nav = rememberNavController()
+    var cargando by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var exito by rememberSaveable { mutableStateOf<String?>(null) }
+    fun limpiar() { error = null; exito = null }
+    fun volver() { if (!cargando) { limpiar(); nav.popBackStack() } }
+
+    BackHandler(enabled = cargando) { /* Evita salir mientras Firebase responde. */ }
+    NavHost(navController = nav, startDestination = "login") {
+        composable("login") {
+            PantallaLogin(cargando, error, exito,
+                onEntrar = { correo, clave ->
+                    if (!cargando) {
+                        limpiar(); cargando = true
+                        AuthRepository.iniciarSesion(correo, clave,
+                            onExito = { cargando = false; onSesionIniciada() },
+                            onError = { cargando = false; error = it })
+                    }
+                },
+                onIrRegistro = { if (!cargando) { limpiar(); nav.navigate("registro") { launchSingleTop = true } } },
+                onIrRecuperar = { if (!cargando) { limpiar(); nav.navigate("recuperar") { launchSingleTop = true } } })
+        }
+        composable("registro") {
+            BackHandler { volver() }
+            PantallaRegistro(cargando, error,
+                onRegistrar = { correo, clave ->
+                    if (!cargando) {
+                        limpiar(); cargando = true
+                        AuthRepository.registrar(correo, clave,
+                            onExito = {
+                                // Firebase inicia sesión al registrar. La versión anterior vuelve al login.
+                                AuthRepository.cerrarSesion()
+                                cargando = false
+                                error = null
+                                exito = "Cuenta creada correctamente. Ya puedes iniciar sesión."
+                                nav.popBackStack()
+                            },
+                            onError = { cargando = false; error = it })
+                    }
+                }, onVolver = { volver() })
+        }
+        composable("recuperar") {
+            BackHandler { volver() }
+            PantallaRecuperar(cargando, error, exito,
+                onEnviar = { correo ->
+                    if (!cargando) {
+                        limpiar(); cargando = true
+                        AuthRepository.recuperarContrasena(correo,
+                            onExito = { cargando = false; exito = "Enlace enviado. Revisa también la carpeta de spam." },
+                            onError = { cargando = false; error = it })
+                    }
+                }, onVolver = { volver() })
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AreaPixelHub(onCerrarSesion: () -> Unit) {
     val repositorio = remember { JuegoRepository() }
+    val nav = rememberNavController()
+    val entrada by nav.currentBackStackEntryAsState()
+    val ruta = entrada?.destination?.route ?: "inicio"
+    val esDetalle = ruta == "detalle/{id}"
+    val juego = if (esDetalle) entrada?.arguments?.getInt("id")?.let { repositorio.obtenerPorId(it) } else null
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    var menu by remember(ruta) { mutableStateOf(false) }
+    var crear by rememberSaveable { mutableStateOf(false) }
+    var editar by rememberSaveable { mutableStateOf(false) }
+    var borrar by rememberSaveable { mutableStateOf(false) }
+    var ordenar by rememberSaveable { mutableStateOf(false) }
+    val correo = AuthRepository.correoActual()
 
-    val navController = rememberNavController()
-
-    val pantallaInicio = remember { if (AuthRepository.haySesion()) "lista" else "login" }
-
-    var mensajeLogin by remember { mutableStateOf<String?>(null) }
-
-    fun irAlLogin() {
-        navController.navigate("login") {
-            popUpTo(navController.graph.id) { inclusive = true }
+    // Inicio es la raíz: Atrás desde Mis juegos vuelve a Inicio.
+    fun irA(destino: String) {
+        if (ruta != destino) nav.navigate(destino) {
+            popUpTo("inicio") { inclusive = false }
             launchSingleTop = true
         }
     }
+    fun nuevoJuego() { irA("lista"); crear = true }
+    fun desdeMenuLateral(destino: String) {
+        scope.launch { drawer.close(); irA(destino) }
+    }
+    fun cerrarSesion() { menu = false; onCerrarSesion() }
 
-    NavHost(
-        navController = navController,
-        startDestination = pantallaInicio
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        gesturesEnabled = !esDetalle,
+        drawerContent = {
+            ModalDrawerSheet {
+                Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
+                    AvatarPixel(correo.substringBefore('@').ifBlank { "P" })
+                    Spacer(Modifier.height(12.dp))
+                    Text(correo.substringBefore('@').ifBlank { "Jugador" }, style = MaterialTheme.typography.titleLarge)
+                    Text(correo, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider()
+                    NavigationDrawerItem(label = { Text("Inicio") }, selected = ruta == "inicio",
+                        icon = { IconoPixel("inicio") }, onClick = { desdeMenuLateral("inicio") })
+                    NavigationDrawerItem(label = { Text("Mis juegos") }, selected = ruta == "lista" || esDetalle,
+                        icon = { IconoPixel("lista") }, onClick = { desdeMenuLateral("lista") })
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    NavigationDrawerItem(label = { Text("Cerrar sesión") }, selected = false,
+                        icon = { IconoPixel("salir") }, onClick = { cerrarSesion() })
+                }
+            }
+        }
     ) {
-
-        composable("login") {
-            var cargando by remember { mutableStateOf(false) }
-            var error by remember { mutableStateOf<String?>(null) }
-
-            PantallaLogin(
-                cargando = cargando,
-                mensajeError = error,
-                mensajeExito = mensajeLogin,
-                onEntrar = { correo, contrasena ->
-                    cargando = true
-                    error = null
-                    mensajeLogin = null
-                    AuthRepository.iniciarSesion(
-                        correo = correo,
-                        contrasena = contrasena,
-                        onExito = {
-                            cargando = false
-                            navController.navigate("lista") {
-                                popUpTo("login") { inclusive = true }
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(when (ruta) { "lista" -> "Mis juegos"; "detalle/{id}" -> "Detalle del juego"; else -> "PixelHub" }) },
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            if (esDetalle) nav.popBackStack() else scope.launch { drawer.open() }
+                        }) { IconoPixel(if (esDetalle) "atras" else "menu", if (esDetalle) "Volver" else "Abrir menú lateral") }
+                    },
+                    actions = {
+                        IconButton(enabled = !esDetalle || juego != null, onClick = { if (esDetalle) editar = true else nuevoJuego() }) {
+                            IconoPixel(if (esDetalle) "editar" else "mas", if (esDetalle) "Editar juego" else "Añadir juego")
+                        }
+                        Box {
+                            IconButton(onClick = { menu = true }) { IconoPixel("opciones", "Más opciones") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                if (esDetalle) {
+                                    DropdownMenuItem(text = { Text("Editar juego") }, enabled = juego != null,
+                                        onClick = { menu = false; editar = true })
+                                    DropdownMenuItem(text = { Text("Eliminar juego") }, enabled = juego != null,
+                                        onClick = { menu = false; borrar = true })
+                                } else {
+                                    DropdownMenuItem(text = { Text("Añadir juego") }, onClick = { menu = false; nuevoJuego() })
+                                    DropdownMenuItem(text = { Text(if (ordenar) "Orden original" else "Ordenar por título") },
+                                        onClick = { menu = false; ordenar = !ordenar; irA("lista") })
+                                    DropdownMenuItem(text = { Text("Cerrar sesión") }, onClick = { menu = false; cerrarSesion() })
+                                }
                             }
-                        },
-                        onError = { texto ->
-                            cargando = false
-                            error = texto
                         }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface,
+                        navigationIconContentColor = MaterialTheme.colorScheme.primary,
+                        actionIconContentColor = MaterialTheme.colorScheme.secondary
                     )
-                },
-                onIrRegistro = {
-                    error = null
-                    mensajeLogin = null
-                    navController.navigate("registro")
-                },
-                onIrRecuperar = {
-                    error = null
-                    mensajeLogin = null
-                    navController.navigate("recuperar")
-                }
-            )
-        }
-
-        composable("registro") {
-            var cargando by remember { mutableStateOf(false) }
-            var error by remember { mutableStateOf<String?>(null) }
-
-            PantallaRegistro(
-                cargando = cargando,
-                mensajeError = error,
-                onRegistrar = { correo, contrasena ->
-                    cargando = true
-                    error = null
-                    AuthRepository.registrar(
-                        correo = correo,
-                        contrasena = contrasena,
-                        onExito = {
-                            cargando = false
-                            AuthRepository.cerrarSesion()
-                            mensajeLogin = "Cuenta creada correctamente. Ya puedes iniciar sesión."
-                            navController.navigate("login") {
-                                popUpTo("login") { inclusive = true }
-                            }
-                        },
-                        onError = { texto ->
-                            cargando = false
-                            error = texto
-                        }
-                    )
-                },
-                onVolver = { navController.popBackStack() }
-            )
-        }
-
-        composable("recuperar") {
-            var cargando by remember { mutableStateOf(false) }
-            var error by remember { mutableStateOf<String?>(null) }
-            var exito by remember { mutableStateOf<String?>(null) }
-
-            PantallaRecuperar(
-                cargando = cargando,
-                mensajeError = error,
-                mensajeExito = exito,
-                onEnviar = { correo ->
-                    cargando = true
-                    error = null
-                    exito = null
-                    AuthRepository.recuperarContrasena(
-                        correo = correo,
-                        onExito = {
-                            cargando = false
-                            exito = "Si existe una cuenta con ese correo, te hemos enviado un enlace para cambiar la contraseña. Revisa también la carpeta de spam."
-                        },
-                        onError = { texto ->
-                            cargando = false
-                            error = texto
-                        }
-                    )
-                },
-                onVolver = { navController.popBackStack() }
-            )
-        }
-
-        composable("lista") {
-            var mostrarCrear by remember { mutableStateOf(false) }
-
-            if (!AuthRepository.haySesion()) {
-                LaunchedEffect(Unit) {
-                    irAlLogin()
-                }
-            } else {
-                PantallaPrincipal(
-                    juegos = repositorio.juegos,
-                    correoUsuario = AuthRepository.correoActual(),
-                    onJuegoClick = { id -> navController.navigate("detalle/$id") },
-                    onAgregar = { mostrarCrear = true },
-                    onCerrarSesion = {
-                        AuthRepository.cerrarSesion()
-                        irAlLogin()
-                    }
                 )
-
-                if (mostrarCrear) {
-                    DialogoJuego(
-                        titulo = "Añadir juego",
-                        juegoInicial = null,
-                        onGuardar = { titulo, creador,fecha, estado ->
-                            repositorio.agregar(titulo,creador, fecha, estado)
-                            mostrarCrear = false
-                        },
-                        onCancelar = { mostrarCrear = false }
-                    )
+            },
+            bottomBar = {
+                if (!esDetalle) NavigationBar {
+                    NavigationBarItem(selected = ruta == "inicio", onClick = { irA("inicio") },
+                        icon = { IconoPixel("inicio") }, label = { Text("Inicio") })
+                    NavigationBarItem(selected = ruta == "lista", onClick = { irA("lista") },
+                        icon = { IconoPixel("lista") }, label = { Text("Mis juegos") })
+                }
+            },
+            floatingActionButton = {
+                if (ruta == "lista") FloatingActionButton(onClick = { nuevoJuego() },
+                    containerColor = MaterialTheme.colorScheme.secondary) { IconoPixel("mas", "Añadir juego") }
+            }
+        ) { padding ->
+            NavHost(navController = nav, startDestination = "inicio",
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
+                composable("inicio") {
+                    InicioPixel(correo, repositorio.juegos, onVerJuegos = { irA("lista") }, onAgregar = { nuevoJuego() })
+                }
+                composable("lista") {
+                    val juegos = if (ordenar) repositorio.juegos.sortedBy { it.titulo.lowercase() } else repositorio.juegos
+                    ListaPixel(juegos, onJuegoClick = { id -> nav.navigate("detalle/$id") { launchSingleTop = true } })
+                }
+                composable("detalle/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType })) { backStack ->
+                    val seleccionado = backStack.arguments?.getInt("id")?.let { repositorio.obtenerPorId(it) }
+                    if (seleccionado == null) {
+                        LaunchedEffect(Unit) { nav.popBackStack() }
+                    } else {
+                        DetallePixel(seleccionado, onEditar = { editar = true }, onBorrar = { borrar = true })
+                    }
                 }
             }
         }
-
-        composable(
-            route = "detalle/{id}",
-            arguments = listOf(navArgument("id") { type = NavType.IntType })
-        ) { entrada ->
-            val id = entrada.arguments?.getInt("id")
-            val juego = id?.let { repositorio.obtenerPorId(it) }
-
-            var mostrarEditar by remember { mutableStateOf(false) }
-            var mostrarBorrar by remember { mutableStateOf(false) }
-
-            if (juego == null) {
-                LaunchedEffect(Unit) {
-                    if (navController.previousBackStackEntry != null) {
-                        navController.popBackStack()
-                    }
-                }
-            } else {
-                PantallaDetalle(
-                    juego = juego,
-                    onVolver = { navController.popBackStack() },
-                    onEditar = { mostrarEditar = true },
-                    onBorrar = { mostrarBorrar = true }
-                )
-
-                if (mostrarEditar) {
-                    DialogoJuego(
-                        titulo = "Editar juego",
-                        juegoInicial = juego,
-                        onGuardar = { titulo, creador,fecha, estado ->
-                            repositorio.actualizar(
-                                juego.copy(
-                                    titulo = titulo,
-                                    creador = creador,
-                                    fechaLanzamiento = fecha,
-                                    estado = estado
-                                )
-                            )
-                            mostrarEditar = false
-                        },
-                        onCancelar = { mostrarEditar = false }
-                    )
-                }
-
-                if (mostrarBorrar) {
-                    DialogoBorrar(
-                        nombreJuego = juego.titulo,
-                        onConfirmar = {
-                            mostrarBorrar = false
-                            navController.popBackStack()
-                            repositorio.eliminar(juego.id)
-                        },
-                        onCancelar = { mostrarBorrar = false }
-                    )
-                }
-            }
-        }
+        BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    }
+    if (crear && ruta == "lista") {
+        DialogoJuego("Añadir juego", null, onGuardar = { titulo, autor, fecha, estado ->
+            repositorio.agregar(titulo, autor, fecha, estado); crear = false
+        }, onCancelar = { crear = false })
+    }
+    if (editar && juego != null) {
+        DialogoJuego("Editar juego", juego, onGuardar = { titulo, autor, fecha, estado ->
+            repositorio.actualizar(juego.copy(titulo = titulo, creador = autor, fechaLanzamiento = fecha, estado = estado)); editar = false
+        }, onCancelar = { editar = false })
+    }
+    if (borrar && juego != null) {
+        DialogoBorrar(juego.titulo, onConfirmar = {
+            borrar = false; nav.popBackStack(); repositorio.eliminar(juego.id)
+        }, onCancelar = { borrar = false })
+    }
+    LaunchedEffect(ruta) {
+        if (!esDetalle) { editar = false; borrar = false }
     }
 }
