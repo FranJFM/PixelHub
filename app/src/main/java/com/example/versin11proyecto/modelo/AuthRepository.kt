@@ -1,17 +1,16 @@
 package com.example.versin11proyecto.modelo
 
-import com.google.firebase.Firebase
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.FirebaseTooManyRequestsException
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
-import com.google.firebase.auth.auth
 
 object AuthRepository {
 
-    private val auth = Firebase.auth
+    private val auth = FirebaseAuth.getInstance()
 
     fun haySesion(): Boolean {
         return auth.currentUser != null

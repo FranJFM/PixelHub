@@ -41,8 +41,10 @@ import com.example.versin11proyecto.ui.theme.FondoPixel
 @Composable
 fun PantallaPrincipal(
     juegos: List<Juego>,
+    correoUsuario: String,
     onJuegoClick: (Int) -> Unit,
     onAgregar: () -> Unit,
+    onCerrarSesion: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var textoBusqueda by remember { mutableStateOf("") }
@@ -75,10 +77,17 @@ fun PantallaPrincipal(
                     "PixelHub",
                     style = MaterialTheme.typography.titleLarge
                 )
-                TextButton(onClick = {}) {
-                    Text("Ajustes")
+                TextButton(onClick = onCerrarSesion) {
+                    Text("Cerrar sesión", color = MaterialTheme.colorScheme.secondary)
                 }
             }
+
+            Text(
+                "Sesión: $correoUsuario",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
