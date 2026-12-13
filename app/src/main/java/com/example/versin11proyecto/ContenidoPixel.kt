@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.versin11proyecto.modelo.Juego
+import com.example.versin11proyecto.modelo.JuegoComun
 import com.example.versin11proyecto.ui.theme.colorDeEstado
 
 @Composable
@@ -39,6 +40,10 @@ internal fun IconoPixel(tipo: String, descripcion: String? = null) {
             "opciones" -> for (y in listOf(5f,12f,19f)) drawCircle(color, 1.7f*u, Offset(12*u,y*u))
             "inicio" -> { linea(3f,11f,12f,3f); linea(12f,3f,21f,11f); linea(6f,9f,6f,21f); linea(18f,9f,18f,21f); linea(6f,21f,18f,21f); linea(10f,21f,10f,15f); linea(14f,21f,14f,15f); linea(10f,15f,14f,15f) }
             "lista" -> for (y in listOf(5f,12f,19f)) { drawCircle(color,1.4f*u,Offset(4*u,y*u)); linea(8f,y,21f,y) }
+            "comunes" -> for (x in listOf(4f, 14f)) for (y in listOf(4f, 14f)) {
+                linea(x,y,x+6,y); linea(x+6,y,x+6,y+6)
+                linea(x+6,y+6,x,y+6); linea(x,y+6,x,y)
+            }
             "editar" -> { linea(4f,20f,5f,14f); linea(5f,14f,17f,2f); linea(17f,2f,22f,7f); linea(22f,7f,10f,19f); linea(10f,19f,4f,20f); linea(14f,5f,19f,10f) }
             "salir" -> { linea(11f,3f,4f,3f); linea(4f,3f,4f,21f); linea(4f,21f,11f,21f); linea(9f,12f,21f,12f); linea(16f,7f,21f,12f); linea(21f,12f,16f,17f) }
         }
@@ -126,5 +131,49 @@ internal fun DetallePixel(juego: Juego, onEditar: () -> Unit, onBorrar: () -> Un
         }
         Button(onClick = onEditar, modifier = Modifier.fillMaxWidth()) { Text("Editar juego") }
         OutlinedButton(onClick = onBorrar, modifier = Modifier.fillMaxWidth()) { Text("Eliminar juego", color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable
+internal fun ListaComunes(juegos: List<JuegoComun>, onJuegoClick: (Int) -> Unit) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().fondoPixel(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            Text("Catálogo compartido · Solo lectura", style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 4.dp))
+        }
+        items(juegos, key = { it.id }) { juego ->
+            Card(onClick = { onJuegoClick(juego.id) }, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AvatarPixel(juego.titulo)
+                    Column(Modifier.weight(1f)) {
+                        Text(juego.titulo, style = MaterialTheme.typography.titleMedium)
+                        Text("Creador: ${juego.creador}", style = MaterialTheme.typography.bodySmall)
+                        Text(juego.genero, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DetalleComun(juego: JuegoComun) {
+    Column(Modifier.fillMaxSize().fondoPixel().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        AvatarPixel(juego.titulo, true)
+        Text(juego.titulo, style = MaterialTheme.typography.headlineMedium)
+        Text("Solo lectura", color = MaterialTheme.colorScheme.primary)
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Creador: ${juego.creador}")
+                Text("Género: ${juego.genero}")
+                Text(juego.descripcion)
+            }
+        }
     }
 }

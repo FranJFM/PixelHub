@@ -12,9 +12,7 @@ object AuthRepository {
 
     private val auth = FirebaseAuth.getInstance()
 
-    fun haySesion(): Boolean {
-        return auth.currentUser != null
-    }
+    fun uidActual(): String? = auth.currentUser?.uid
 
     fun correoActual(): String {
         return auth.currentUser?.email ?: ""

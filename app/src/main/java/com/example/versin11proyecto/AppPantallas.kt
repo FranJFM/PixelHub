@@ -19,19 +19,23 @@ import com.example.versin11proyecto.componentes.DialogoBorrar
 import com.example.versin11proyecto.componentes.DialogoJuego
 import com.example.versin11proyecto.modelo.AuthRepository
 import com.example.versin11proyecto.modelo.JuegoRepository
+import com.example.versin11proyecto.modelo.juegosComunes
 import kotlinx.coroutines.launch
 
 @Composable
 fun AppPantallas() {
     // La sesión decide qué grafo existe. Al salir se elimina el grafo privado.
-    var autenticado by remember { mutableStateOf(AuthRepository.haySesion()) }
-    if (autenticado) {
-        AreaPixelHub(onCerrarSesion = {
-            AuthRepository.cerrarSesion()
-            autenticado = false
-        })
+    var usuario by remember { mutableStateOf(AuthRepository.uidActual()) }
+    val uid = usuario
+    if (uid != null) {
+        key(uid) {
+            AreaPixelHub(uid, onCerrarSesion = {
+                AuthRepository.cerrarSesion()
+                usuario = null
+            })
+        }
     } else {
-        AreaAcceso(onSesionIniciada = { autenticado = true })
+        AreaAcceso(onSesionIniciada = { usuario = AuthRepository.uidActual() })
     }
 }
 
@@ -95,13 +99,15 @@ private fun AreaAcceso(onSesionIniciada: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AreaPixelHub(onCerrarSesion: () -> Unit) {
-    val repositorio = remember { JuegoRepository() }
+private fun AreaPixelHub(uid: String, onCerrarSesion: () -> Unit) {
+    val repositorio = remember(uid) { JuegoRepository.deUsuario(uid) }
     val nav = rememberNavController()
     val entrada by nav.currentBackStackEntryAsState()
     val ruta = entrada?.destination?.route ?: "inicio"
-    val esDetalle = ruta == "detalle/{id}"
-    val juego = if (esDetalle) entrada?.arguments?.getInt("id")?.let { repositorio.obtenerPorId(it) } else null
+    val esPropio = ruta == "detalle/{id}"
+    val esComun = ruta == "comunes" || ruta == "comun/{id}"
+    val esDetalle = esPropio || ruta == "comun/{id}"
+    val juego = if (esPropio) entrada?.arguments?.getInt("id")?.let { repositorio.obtenerPorId(it) } else null
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var menu by remember(ruta) { mutableStateOf(false) }
@@ -111,7 +117,7 @@ private fun AreaPixelHub(onCerrarSesion: () -> Unit) {
     var ordenar by rememberSaveable { mutableStateOf(false) }
     val correo = AuthRepository.correoActual()
 
-    // Inicio es la raíz: Atrás desde Mis juegos vuelve a Inicio.
+    // Atrás vuelve del detalle a su lista y de ambas listas a Inicio.
     fun irA(destino: String) {
         if (ruta != destino) nav.navigate(destino) {
             popUpTo("inicio") { inclusive = false }
@@ -138,8 +144,10 @@ private fun AreaPixelHub(onCerrarSesion: () -> Unit) {
                     HorizontalDivider()
                     NavigationDrawerItem(label = { Text("Inicio") }, selected = ruta == "inicio",
                         icon = { IconoPixel("inicio") }, onClick = { desdeMenuLateral("inicio") })
-                    NavigationDrawerItem(label = { Text("Mis juegos") }, selected = ruta == "lista" || esDetalle,
+                    NavigationDrawerItem(label = { Text("Mis juegos") }, selected = ruta == "lista" || esPropio,
                         icon = { IconoPixel("lista") }, onClick = { desdeMenuLateral("lista") })
+                    NavigationDrawerItem(label = { Text("Juegos comunes") }, selected = esComun,
+                        icon = { IconoPixel("comunes") }, onClick = { desdeMenuLateral("comunes") })
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     NavigationDrawerItem(label = { Text("Cerrar sesión") }, selected = false,
                         icon = { IconoPixel("salir") }, onClick = { cerrarSesion() })
@@ -150,28 +158,38 @@ private fun AreaPixelHub(onCerrarSesion: () -> Unit) {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text(when (ruta) { "lista" -> "Mis juegos"; "detalle/{id}" -> "Detalle del juego"; else -> "PixelHub" }) },
+                    title = {
+                        Text(when (ruta) {
+                            "lista" -> "Mis juegos"
+                            "detalle/{id}" -> "Detalle del juego"
+                            "comunes" -> "Juegos comunes"
+                            "comun/{id}" -> "Juego común"
+                            else -> "PixelHub"
+                        })
+                    },
                     navigationIcon = {
                         IconButton(onClick = {
                             if (esDetalle) nav.popBackStack() else scope.launch { drawer.open() }
                         }) { IconoPixel(if (esDetalle) "atras" else "menu", if (esDetalle) "Volver" else "Abrir menú lateral") }
                     },
                     actions = {
-                        IconButton(enabled = !esDetalle || juego != null, onClick = { if (esDetalle) editar = true else nuevoJuego() }) {
+                        if (!esComun) IconButton(enabled = !esDetalle || juego != null, onClick = { if (esDetalle) editar = true else nuevoJuego() }) {
                             IconoPixel(if (esDetalle) "editar" else "mas", if (esDetalle) "Editar juego" else "Añadir juego")
                         }
                         Box {
                             IconButton(onClick = { menu = true }) { IconoPixel("opciones", "Más opciones") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                if (esDetalle) {
+                                if (esPropio) {
                                     DropdownMenuItem(text = { Text("Editar juego") }, enabled = juego != null,
                                         onClick = { menu = false; editar = true })
                                     DropdownMenuItem(text = { Text("Eliminar juego") }, enabled = juego != null,
                                         onClick = { menu = false; borrar = true })
-                                } else {
+                                } else if (!esComun) {
                                     DropdownMenuItem(text = { Text("Añadir juego") }, onClick = { menu = false; nuevoJuego() })
                                     DropdownMenuItem(text = { Text(if (ordenar) "Orden original" else "Ordenar por título") },
                                         onClick = { menu = false; ordenar = !ordenar; irA("lista") })
+                                }
+                                if (!esPropio) {
                                     DropdownMenuItem(text = { Text("Cerrar sesión") }, onClick = { menu = false; cerrarSesion() })
                                 }
                             }
@@ -191,6 +209,8 @@ private fun AreaPixelHub(onCerrarSesion: () -> Unit) {
                         icon = { IconoPixel("inicio") }, label = { Text("Inicio") })
                     NavigationBarItem(selected = ruta == "lista", onClick = { irA("lista") },
                         icon = { IconoPixel("lista") }, label = { Text("Mis juegos") })
+                    NavigationBarItem(selected = ruta == "comunes", onClick = { irA("comunes") },
+                        icon = { IconoPixel("comunes") }, label = { Text("Comunes") })
                 }
             },
             floatingActionButton = {
@@ -207,10 +227,23 @@ private fun AreaPixelHub(onCerrarSesion: () -> Unit) {
                     val juegos = if (ordenar) repositorio.juegos.sortedBy { it.titulo.lowercase() } else repositorio.juegos
                     ListaPixel(juegos, onJuegoClick = { id -> nav.navigate("detalle/$id") { launchSingleTop = true } })
                 }
+                composable("comunes") {
+                    ListaComunes(juegosComunes, onJuegoClick = { id ->
+                        nav.navigate("comun/$id") { launchSingleTop = true }
+                    })
+                }
+                composable("comun/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType })) { backStack ->
+                    val id = backStack.arguments?.getInt("id")
+                    val comun = juegosComunes.find { it.id == id }
+                    if (comun != null) DetalleComun(comun)
+                    else LaunchedEffect(Unit) { nav.popBackStack() }
+                }
                 composable("detalle/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType })) { backStack ->
                     val seleccionado = backStack.arguments?.getInt("id")?.let { repositorio.obtenerPorId(it) }
                     if (seleccionado == null) {
-                        LaunchedEffect(Unit) { nav.popBackStack() }
+                        LaunchedEffect(backStack) {
+                            if (nav.currentBackStackEntry == backStack) nav.popBackStack()
+                        }
                     } else {
                         DetallePixel(seleccionado, onEditar = { editar = true }, onBorrar = { borrar = true })
                     }

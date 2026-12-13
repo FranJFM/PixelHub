@@ -1,7 +1,16 @@
 package com.example.versin11proyecto.modelo
 
 import androidx.compose.runtime.mutableStateListOf
-class JuegoRepository {
+
+class JuegoRepository private constructor() {
+    companion object {
+        // Una colección por cuenta mientras siga vivo el proceso de la aplicación.
+        private val colecciones = mutableMapOf<String, JuegoRepository>()
+
+        fun deUsuario(uid: String): JuegoRepository =
+            colecciones.getOrPut(uid) { JuegoRepository() }
+    }
+
     val juegos = mutableStateListOf(
         Juego(1, "Hollow Knight","Team Cherry", "19/02/2017", "Terminado"),
         Juego(2, "The Last Of Us","Naughty Dog", "19/06/2013", "Terminado"),
